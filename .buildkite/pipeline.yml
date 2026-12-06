@@ -1,0 +1,22 @@
+# Buildkite pipeline for Rallly
+#
+# Runs the project's lint check (`pnpm check`, i.e. `biome check .`) — the same
+# command the GitHub "Linting" CI job runs.
+#
+# The Buildkite hosted Linux agents ship Node 20, but this repo requires Node 24
+# and pins pnpm via the `packageManager` field, so the step runs inside a
+# node:24 container with the pinned pnpm installed. Docker is available on the
+# hosted agents. `$${PWD}` is escaped so Buildkite leaves it for the runtime
+# shell to expand (the agent's checkout directory, bind-mounted into the
+# container).
+steps:
+  - label: ":biome: Lint (pnpm check)"
+    key: "lint"
+    command: |
+      docker run --rm \
+        -v "$${PWD}":/app -w /app \
+        -e CI=true \
+        node:24-bookworm \
+        bash -c "npm install -g pnpm@12.14.0 && pnpm install --frozen-lockfile && pnpm check"
+    agents:
+      queue: "linux-medium"
