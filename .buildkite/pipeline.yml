@@ -1,0 +1,84 @@
+# Buildkite CI for Rallly.
+#
+# Ports the pull-request checks from .github/workflows/ci.yml that run without
+# credentials or external services. Each step runs in a node:24 container (the
+# version pinned in .nvmrc / package.json engines) via the Docker plugin, so the
+# toolchain is identical regardless of the host agent image. pnpm is provided by
+# Corepack from the "packageManager" pin in package.json.
+#
+# Excluded on purpose: releases, deployments, scheduled jobs, the Docker image
+# build, and anything requiring secrets (Turbo remote cache, etc.).
+
+agents:
+  queue: "linux-large"
+
+common:
+  # Shared Docker plugin config. node:24-bookworm (not slim) so git is present
+  # for checks that shell out to it (e.g. check:openapi).
+  docker: &docker
+    docker#v5.12.0:
+      image: "node:24-bookworm"
+      environment:
+        - "COREPACK_ENABLE_DOWNLOAD_PROMPT=0"
+        # Browsers aren't needed for these checks; don't let any postinstall pull them.
+        - "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"
+
+steps:
+  - group: ":white_check_mark: Core checks"
+    steps:
+      - label: ":prettier: Lint & format"
+        key: "lint"
+        commands:
+          - "corepack enable"
+          - "pnpm install --frozen-lockfile"
+          - "pnpm turbo check"
+          - "pnpm check:structure"
+          - "pnpm check:locales"
+          - "pnpm check:cascades"
+        plugins:
+          - *docker
+
+      - label: ":typescript: Type check"
+        key: "type-check"
+        commands:
+          - "corepack enable"
+          - "pnpm install --frozen-lockfile"
+          - "pnpm db:generate"
+          - "pnpm type-check"
+        plugins:
+          - *docker
+
+      - label: ":vitest: Unit tests"
+        key: "unit-tests"
+        commands:
+          - "corepack enable"
+          - "pnpm install --frozen-lockfile"
+          - "pnpm db:generate"
+          # Run the tests as a non-root user. The container defaults to root,
+          # which bypasses file-permission bits, so tests that assert a write
+          # fails on a read-only file (packages/translations) would wrongly
+          # succeed. GitHub's runners are non-root; mirror that here.
+          - "useradd -m runner && chown -R runner: ."
+          - "su runner -c 'export PATH=/usr/local/bin:/usr/bin:/bin:$$PATH && pnpm test:unit'"
+        plugins:
+          - *docker
+
+      - label: ":mag: Sherif"
+        key: "sherif"
+        commands:
+          - "corepack enable"
+          - "pnpm dlx sherif@latest"
+        plugins:
+          - *docker
+
+      - label: ":memo: OpenAPI spec"
+        key: "openapi"
+        commands:
+          - "corepack enable"
+          - "pnpm install --frozen-lockfile"
+          - "pnpm db:generate"
+          # git diff needs to trust the mounted checkout it does not own.
+          - "git config --global --add safe.directory '*'"
+          - "pnpm check:openapi"
+        plugins:
+          - *docker
