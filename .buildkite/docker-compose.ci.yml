@@ -1,0 +1,46 @@
+# Services for the Buildkite integration-test step. Mirrors the service
+# containers in the GitHub Actions "Integration tests" job: a Postgres database
+# and a Mailpit SMTP sink, reached by service name from the app container.
+services:
+  app:
+    image: "node:24-bookworm"
+    working_dir: /workdir
+    volumes:
+      # Mount the agent's checkout. BUILDKITE_BUILD_CHECKOUT_PATH is an absolute
+      # path, so this works regardless of where the compose file lives.
+      - "${BUILDKITE_BUILD_CHECKOUT_PATH}:/workdir"
+    environment:
+      # Override the localhost values in apps/web/.env.test with the compose
+      # service hostnames (dotenv does not overwrite vars already in the env).
+      DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/rallly"
+      DIRECT_DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/rallly"
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: "1025"
+      MAILPIT_API_URL: "http://mailpit:8025/api"
+      CI: "true"
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+  postgres:
+    image: "postgres:18-alpine"
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rallly
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: "axllent/mailpit"
+    healthcheck:
+      test:
+        ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8025/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

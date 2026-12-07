@@ -82,3 +82,26 @@ steps:
           - "pnpm check:openapi"
         plugins:
           - *docker
+
+  - group: ":test_tube: Integration"
+    steps:
+      # Ports the GitHub "Integration tests" job: a production build run against
+      # a Postgres + Mailpit stack (see .buildkite/docker-compose.ci.yml). The
+      # suite assumes a single tenant per database and runs with workers:1, so
+      # it runs unsharded as one step. The migrate runs before the build so a
+      # database problem fails fast, before the expensive build.
+      - label: ":playwright: Integration tests"
+        key: "integration"
+        timeout_in_minutes: 45
+        commands:
+          - "corepack enable"
+          - "pnpm install --frozen-lockfile"
+          - "pnpm db:generate"
+          - "pnpm db:deploy"
+          - "pnpm turbo build:test --filter=@rallly/web"
+          - "pnpm --filter @rallly/web exec playwright install --with-deps chromium"
+          - "pnpm --filter @rallly/web test:integration"
+        plugins:
+          - docker-compose#v5.2.0:
+              run: "app"
+              config: ".buildkite/docker-compose.ci.yml"
