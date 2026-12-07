@@ -54,7 +54,12 @@ steps:
           - "corepack enable"
           - "pnpm install --frozen-lockfile"
           - "pnpm db:generate"
-          - "pnpm test:unit"
+          # Run the tests as a non-root user. The container defaults to root,
+          # which bypasses file-permission bits, so tests that assert a write
+          # fails on a read-only file (packages/translations) would wrongly
+          # succeed. GitHub's runners are non-root; mirror that here.
+          - "useradd -m runner && chown -R runner: ."
+          - "su runner -c 'export PATH=/usr/local/bin:/usr/bin:/bin:$$PATH && pnpm test:unit'"
         plugins:
           - *docker
 
