@@ -70,3 +70,15 @@ steps:
           - "pnpm dlx sherif@latest"
         plugins:
           - *docker
+
+      - label: ":memo: OpenAPI spec"
+        key: "openapi"
+        commands:
+          - "corepack enable"
+          - "pnpm install --frozen-lockfile"
+          - "pnpm db:generate"
+          # git diff needs to trust the mounted checkout it does not own.
+          - "git config --global --add safe.directory '*'"
+          - "pnpm check:openapi"
+        plugins:
+          - *docker
